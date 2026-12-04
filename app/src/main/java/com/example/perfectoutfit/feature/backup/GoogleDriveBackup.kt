@@ -52,6 +52,10 @@ class GoogleDriveBackup @Inject constructor(
         return finishConnect(email)
     }
 
+    override fun ensureScheduled() {
+        if (session.connectedAccount.value != null) scheduler.schedule()
+    }
+
     override suspend fun disconnect() {
         scheduler.cancel()
         service.forgetLocalState()

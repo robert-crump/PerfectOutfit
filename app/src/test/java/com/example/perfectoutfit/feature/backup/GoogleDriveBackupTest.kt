@@ -94,6 +94,23 @@ class GoogleDriveBackupTest {
     }
 
     @Test
+    fun `ensureScheduled brings back the daily work for a connected account`() {
+        // E.g. after Android restored the app's preferences onto a fresh install without WorkManager's jobs.
+        session.markConnected("me@example.com")
+
+        backup.ensureScheduled()
+
+        assertTrue(scheduler.scheduled)
+    }
+
+    @Test
+    fun `ensureScheduled schedules nothing while disconnected`() {
+        backup.ensureScheduled()
+
+        assertFalse(scheduler.scheduled)
+    }
+
+    @Test
     fun `a cancelled sign-in connects nothing`() = runTest {
         session.chosenAccount = null
 

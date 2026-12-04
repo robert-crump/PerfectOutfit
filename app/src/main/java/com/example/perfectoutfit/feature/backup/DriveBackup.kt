@@ -40,6 +40,14 @@ interface DriveBackup {
     /** Finishes a connect after the consent UI returned [data] successfully. */
     suspend fun completeConsent(data: Intent): ConnectResult
 
+    /**
+     * Schedules the daily backup again if an account is connected; call on every app start.
+     * The connection lives in preferences and the daily backup in WorkManager, and the two can
+     * part ways: a fresh install restored by Android's Auto Backup gets the preferences back but
+     * not WorkManager's jobs. Scheduling again keeps an existing job's timing.
+     */
+    fun ensureScheduled()
+
     /** Stops the daily backup and forgets local state. The files already in Drive stay. */
     suspend fun disconnect()
 

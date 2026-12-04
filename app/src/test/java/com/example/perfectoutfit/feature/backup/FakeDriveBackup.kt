@@ -31,6 +31,8 @@ class FakeDriveBackup : DriveBackup {
         consentResult
     }
 
+    override fun ensureScheduled() = Unit
+
     override suspend fun disconnect() = step { disconnects += 1 }
 
     override suspend fun backupNow(): BackupOutcome = step { backupOutcome }
