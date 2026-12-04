@@ -11,7 +11,6 @@ import com.example.perfectoutfit.testutil.FakeOutfitEntryDao
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNull
 import org.junit.Test
 
 class ModeComparisonTest {
@@ -62,135 +61,163 @@ class ModeComparisonTest {
         )
     }
 
-    private val ModeComparison.cycling get() = byActivityType.getValue(ActivityType.CYCLING)
+    /**
+     * A windy too-cold day and a calm perfect one: actual says the too-cold one was warmer
+     * (contradiction), feels-like says it was colder (consistent), so feels-like wins.
+     */
+    private fun windyAndCalm(
+        windyItems: List<Long> = listOf(1L),
+        calmItems: List<Long> = listOf(1L),
+        windyActivity: ActivityType = ActivityType.CYCLING,
+        calmActivity: ActivityType = ActivityType.CYCLING,
+        windyRating: Int? = -1,
+        calmRating: Int? = 0
+    ) = arrayOf(
+        entry(rating = windyRating, actual = 8.0, feelsLike = 4.0, items = windyItems, activityType = windyActivity),
+        entry(rating = calmRating, actual = 6.0, feelsLike = 5.0, items = calmItems, activityType = calmActivity)
+    )
 
-    // ── Pairs ────────────────────────────────────────────────────────────────
+    private val feelsLikeWin = ModeComparison(feelsLikeWins = 1, actualWins = 0)
+    private val actualWin = ModeComparison(feelsLikeWins = 0, actualWins = 1)
+
+    // ── Decisive pairs ───────────────────────────────────────────────────────
 
     @Test
-    fun `no entries gives no pairs and no scores`() {
-        val line = compare().overall
-        assertEquals(0, line.pairs)
-        assertNull(line.feelsLikeScore)
-        assertNull(line.actualScore)
+    fun `no entries gives no decisive pairs`() {
+        assertEquals(ModeComparison.EMPTY, compare())
     }
 
     @Test
-    fun `warmer entry rated warmer is consistent`() {
-        val line = compare(
-            entry(rating = -1, actual = 5.0),
-            entry(rating = 0, actual = 9.0)
-        ).cycling
-        assertEquals(ModeComparisonLine(pairs = 1, feelsLikeHalves = 0, actualHalves = 0), line)
+    fun `feels-like consistent and actual contradictory is a feels-like win`() {
+        assertEquals(feelsLikeWin, compare(*windyAndCalm()))
     }
 
     @Test
-    fun `warmer entry rated colder is contradictory`() {
-        val line = compare(
-            entry(rating = -1, actual = 9.0),
-            entry(rating = 0, actual = 5.0)
-        ).cycling
-        assertEquals(ModeComparisonLine(pairs = 1, feelsLikeHalves = 2, actualHalves = 2), line)
-        assertEquals(1.0, line.actualScore!!, 0.0)
+    fun `actual consistent and feels-like contradictory is an actual win`() {
+        val comparison = compare(
+            entry(rating = -1, actual = 5.0, feelsLike = 7.0),
+            entry(rating = 0, actual = 9.0, feelsLike = 6.0)
+        )
+        assertEquals(actualWin, comparison)
     }
 
     @Test
-    fun `same rounded temperature is a tie counting half`() {
-        // Actual 6° vs 9° tells them apart; feels like 4.4° and 3.6° both round to 4°.
-        val line = compare(
-            entry(rating = -1, actual = 6.0, feelsLike = 4.4),
-            entry(rating = 0, actual = 9.0, feelsLike = 3.6)
-        ).cycling
-        assertEquals(ModeComparisonLine(pairs = 1, feelsLikeHalves = 1, actualHalves = 0), line)
-        assertEquals(0.5, line.feelsLikeScore!!, 0.0)
-        assertEquals(0.0, line.actualScore!!, 0.0)
+    fun `both modes consistent is dropped`() {
+        val comparison = compare(
+            entry(rating = -1, actual = 5.0, feelsLike = 3.0),
+            entry(rating = 0, actual = 9.0, feelsLike = 8.0)
+        )
+        assertEquals(ModeComparison.EMPTY, comparison)
+    }
+
+    @Test
+    fun `both modes contradictory is dropped`() {
+        val comparison = compare(
+            entry(rating = -1, actual = 9.0, feelsLike = 8.0),
+            entry(rating = 0, actual = 5.0, feelsLike = 3.0)
+        )
+        assertEquals(ModeComparison.EMPTY, comparison)
+    }
+
+    @Test
+    fun `a tie loses to consistent`() {
+        // Actual 6° vs 6° can't tell them apart; feels like 3° vs 5° can.
+        val comparison = compare(
+            entry(rating = -1, actual = 6.0, feelsLike = 3.0),
+            entry(rating = 0, actual = 6.0, feelsLike = 5.0)
+        )
+        assertEquals(feelsLikeWin, comparison)
+    }
+
+    @Test
+    fun `a tie beats contradictory`() {
+        // Feels like 4.4° and 3.6° both round to 4°; actual 9° vs 5° contradicts.
+        val comparison = compare(
+            entry(rating = -1, actual = 9.0, feelsLike = 4.4),
+            entry(rating = 0, actual = 5.0, feelsLike = 3.6)
+        )
+        assertEquals(feelsLikeWin, comparison)
+    }
+
+    @Test
+    fun `both modes tied is dropped`() {
+        val comparison = compare(
+            entry(rating = -1, actual = 6.0, feelsLike = 4.0),
+            entry(rating = 0, actual = 6.2, feelsLike = 4.3)
+        )
+        assertEquals(ModeComparison.EMPTY, comparison)
     }
 
     @Test
     fun `too hot ranks above perfect`() {
-        val line = compare(
-            entry(rating = 1, actual = 15.0),
-            entry(rating = 0, actual = 10.0)
-        ).cycling
-        assertEquals(0, line.actualHalves)
+        // Too hot at actual 15° / feels like 8°, perfect at 10° / 9°: only actual is consistent.
+        val comparison = compare(
+            entry(rating = 1, actual = 15.0, feelsLike = 8.0),
+            entry(rating = 0, actual = 10.0, feelsLike = 9.0)
+        )
+        assertEquals(actualWin, comparison)
+    }
+
+    // ── Which entries pair up ────────────────────────────────────────────────
+
+    @Test
+    fun `same rating makes no pair`() {
+        assertEquals(ModeComparison.EMPTY, compare(*windyAndCalm(windyRating = 0, calmRating = 0)))
     }
 
     @Test
-    fun `same rating and unrated entries make no pair`() {
-        val line = compare(
-            entry(rating = 0, actual = 3.0),
-            entry(rating = 0, actual = 9.0),
-            entry(rating = null, actual = 20.0)
-        ).cycling
-        assertEquals(0, line.pairs)
+    fun `unrated entries make no pair`() {
+        assertEquals(ModeComparison.EMPTY, compare(*windyAndCalm(calmRating = null)))
     }
 
     @Test
     fun `different item sets make no pair`() {
-        val line = compare(
-            entry(rating = -1, actual = 9.0, items = listOf(1L, 2L)),
-            entry(rating = 0, actual = 5.0, items = listOf(1L))
-        ).cycling
-        assertEquals(0, line.pairs)
+        assertEquals(ModeComparison.EMPTY, compare(*windyAndCalm(windyItems = listOf(1L, 2L))))
     }
 
     @Test
     fun `item order does not matter`() {
-        val line = compare(
-            entry(rating = -1, actual = 5.0, items = listOf(1L, 2L)),
-            entry(rating = 0, actual = 9.0, items = listOf(2L, 1L))
-        ).cycling
-        assertEquals(1, line.pairs)
+        assertEquals(feelsLikeWin, compare(*windyAndCalm(windyItems = listOf(1L, 2L), calmItems = listOf(2L, 1L))))
     }
 
     @Test
     fun `entries without items make no pair`() {
-        val line = compare(
-            entry(rating = -1, actual = 5.0, items = emptyList()),
-            entry(rating = 0, actual = 9.0, items = emptyList())
-        ).cycling
-        assertEquals(0, line.pairs)
+        assertEquals(ModeComparison.EMPTY, compare(*windyAndCalm(windyItems = emptyList(), calmItems = emptyList())))
     }
 
     @Test
     fun `pairs never cross activity types`() {
-        val comparison = compare(
-            entry(rating = -1, actual = 9.0, activityType = ActivityType.WALKING),
-            entry(rating = 0, actual = 5.0, activityType = ActivityType.BIKE_COMMUTE)
-        )
-        assertEquals(0, comparison.overall.pairs)
+        val comparison = compare(*windyAndCalm(windyActivity = ActivityType.WALKING, calmActivity = ActivityType.RUNNING))
+        assertEquals(ModeComparison.EMPTY, comparison)
     }
 
     @Test
-    fun `overall pools pairs of all activity types`() {
+    fun `pairs of all activity types are pooled`() {
         val comparison = compare(
-            entry(rating = -1, actual = 5.0, activityType = ActivityType.WALKING),
-            entry(rating = 0, actual = 9.0, activityType = ActivityType.WALKING),
-            entry(rating = -1, actual = 9.0, activityType = ActivityType.RUNNING),
-            entry(rating = 0, actual = 5.0, activityType = ActivityType.RUNNING),
-            entry(rating = 1, actual = 4.0, activityType = ActivityType.RUNNING)
+            *windyAndCalm(windyActivity = ActivityType.WALKING, calmActivity = ActivityType.WALKING),
+            *windyAndCalm(windyActivity = ActivityType.RUNNING, calmActivity = ActivityType.RUNNING),
+            entry(rating = -1, actual = 5.0, feelsLike = 7.0, activityType = ActivityType.CYCLING),
+            entry(rating = 0, actual = 9.0, feelsLike = 6.0, activityType = ActivityType.CYCLING)
         )
-        // Running: (-1@9, 0@5) contradicts, (-1@9, 1@4) contradicts, (0@5, 1@4) contradicts.
-        assertEquals(ModeComparisonLine(pairs = 3, feelsLikeHalves = 6, actualHalves = 6), comparison.byActivityType[ActivityType.RUNNING])
-        assertEquals(ModeComparisonLine(pairs = 4, feelsLikeHalves = 6, actualHalves = 6), comparison.overall)
-        assertEquals(ModeComparisonLine.EMPTY, comparison.byActivityType[ActivityType.CYCLING])
+        assertEquals(ModeComparison(feelsLikeWins = 2, actualWins = 1), comparison)
     }
 
     // ── Verdict ──────────────────────────────────────────────────────────────
 
     @Test
-    fun `fewer than 20 pairs is not enough data`() {
-        assertEquals(ModeVerdict.NOT_ENOUGH_DATA, ModeComparisonLine(pairs = 19, feelsLikeHalves = 0, actualHalves = 38).verdict)
+    fun `fewer than 8 decisive pairs is not enough data`() {
+        assertEquals(ModeVerdict.NOT_ENOUGH_DATA, ModeComparison(feelsLikeWins = 7, actualWins = 0).verdict)
     }
 
     @Test
-    fun `a gap under 10 points is no clear difference`() {
-        // 20 pairs: 3.5 vs 2 contradictions is 17.5% vs 10%, 7.5 points apart.
-        assertEquals(ModeVerdict.NO_CLEAR_DIFFERENCE, ModeComparisonLine(pairs = 20, feelsLikeHalves = 7, actualHalves = 4).verdict)
+    fun `under 75 percent wins is no clear difference`() {
+        assertEquals(ModeVerdict.NO_CLEAR_DIFFERENCE, ModeComparison(feelsLikeWins = 5, actualWins = 3).verdict)
+        assertEquals(ModeVerdict.NO_CLEAR_DIFFERENCE, ModeComparison(feelsLikeWins = 4, actualWins = 4).verdict)
     }
 
     @Test
-    fun `a gap of exactly 10 points gives a verdict for the lower score`() {
-        assertEquals(ModeVerdict.ACTUAL_BETTER, ModeComparisonLine(pairs = 20, feelsLikeHalves = 8, actualHalves = 4).verdict)
-        assertEquals(ModeVerdict.FEELS_LIKE_BETTER, ModeComparisonLine(pairs = 20, feelsLikeHalves = 4, actualHalves = 8).verdict)
+    fun `exactly 75 percent wins gives a verdict for the leader`() {
+        assertEquals(ModeVerdict.FEELS_LIKE_BETTER, ModeComparison(feelsLikeWins = 6, actualWins = 2).verdict)
+        assertEquals(ModeVerdict.ACTUAL_BETTER, ModeComparison(feelsLikeWins = 2, actualWins = 6).verdict)
     }
 }

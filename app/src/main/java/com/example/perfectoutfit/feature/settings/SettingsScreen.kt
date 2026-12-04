@@ -19,7 +19,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Checkroom
 import androidx.compose.material.icons.filled.Download
-import androidx.compose.material.icons.filled.Insights
 import androidx.compose.material.icons.filled.MyLocation
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Thermostat
@@ -56,7 +55,6 @@ import com.example.perfectoutfit.core.model.ThemeMode
 @Composable
 fun SettingsScreen(
     onNavigateToCatalog: () -> Unit = {},
-    onNavigateToModeComparison: () -> Unit = {},
     viewModel: SettingsViewModel = hiltViewModel()
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
@@ -165,22 +163,13 @@ fun SettingsScreen(
                     SettingsRow(
                         icon = Icons.Filled.Thermostat,
                         title = stringResource(R.string.settings_use_apparent_temperature),
-                        summary = "Wind and humidity included. Turn off to match on the actual temperature.",
+                        summary = "Includes wind and humidity",
                         onClick = { viewModel.setUseApparentTemperature(!uiState.useApparentTemperature) },
                         trailing = { Switch(checked = uiState.useApparentTemperature, onCheckedChange = null) }
                     )
-                },
-                {
-                    SettingsRow(
-                        icon = Icons.Filled.Insights,
-                        title = "Compare feels-like and actual",
-                        summary = uiState.modeComparison?.verdictText(),
-                        onClick = onNavigateToModeComparison,
-                        trailing = { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null) }
-                    )
                 }
             )
-            SectionHint("Home and History show both temperatures and highlight the one used for matching.")
+            uiState.modeComparison?.hint()?.let { SectionHint(it) }
 
             SectionHeader("Widget")
             SettingsGroup(
@@ -188,7 +177,6 @@ fun SettingsScreen(
                     SettingsRow(
                         icon = Icons.Filled.MyLocation,
                         title = "Follow my location",
-                        summary = "Update the widget's place in the background",
                         // Revoking can't be done in-app, so switching off explains where to do it.
                         onClick = {
                             if (uiState.backgroundLocationGranted) explainingRevoke = true
@@ -198,7 +186,6 @@ fun SettingsScreen(
                     )
                 }
             )
-            SectionHint("Off, the widget shows the place where you last opened the app.")
 
             SectionHeader("Backup")
             SettingsGroup(

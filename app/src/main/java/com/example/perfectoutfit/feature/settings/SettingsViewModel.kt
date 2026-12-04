@@ -9,7 +9,8 @@ import com.example.perfectoutfit.core.location.BackgroundLocationStep
 import com.example.perfectoutfit.core.location.LocationPermissions
 import com.example.perfectoutfit.core.location.nextBackgroundLocationStep
 import com.example.perfectoutfit.core.model.ThemeMode
-import com.example.perfectoutfit.feature.recommendation.ModeComparisonLine
+import com.example.perfectoutfit.feature.recommendation.ModeComparison
+import com.example.perfectoutfit.feature.recommendation.ModeVerdict
 import com.example.perfectoutfit.feature.recommendation.Recommendations
 import com.example.perfectoutfit.feature.widget.WidgetUpdater
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -28,9 +29,17 @@ data class SettingsUiState(
     val useApparentTemperature: Boolean = true,
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
     val backgroundLocationGranted: Boolean = false,
-    /** The overall feels-like vs actual line; null until worked out. */
-    val modeComparison: ModeComparisonLine? = null
+    /** Feels-like vs actual over rated history; null until worked out. */
+    val modeComparison: ModeComparison? = null
 )
+
+/** The line under the feels-like switch: the verdict, or null while there isn't enough data. */
+internal fun ModeComparison.hint(): String? = when (verdict) {
+    ModeVerdict.NOT_ENOUGH_DATA -> null
+    ModeVerdict.NO_CLEAR_DIFFERENCE -> "Feels-like and actual temperature fit equally well"
+    ModeVerdict.FEELS_LIKE_BETTER -> "Your ratings fit feels-like better ($feelsLikeWins of $decisivePairs)"
+    ModeVerdict.ACTUAL_BETTER -> "Your ratings fit actual better ($actualWins of $decisivePairs)"
+}
 
 /** A system screen or dialog the Settings screen opens for the background-location switch. */
 enum class PermissionAction {
@@ -70,7 +79,7 @@ class SettingsViewModel @Inject constructor(
         }
         viewModelScope.launch {
             recommendations.modeComparison().collect { comparison ->
-                _uiState.value = _uiState.value.copy(modeComparison = comparison.overall)
+                _uiState.value = _uiState.value.copy(modeComparison = comparison)
             }
         }
     }

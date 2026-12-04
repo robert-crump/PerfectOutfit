@@ -9,8 +9,10 @@ import com.example.perfectoutfit.core.model.RainClass
 import com.example.perfectoutfit.core.model.WeatherReading
 import com.example.perfectoutfit.core.model.expectedRainClass
 import com.example.perfectoutfit.core.model.referenceTemp
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -91,7 +93,7 @@ class Recommendations @Inject constructor(
 
     /** Feels-like vs actual over all rated history, re-emitted whenever entries change. */
     fun modeComparison(): Flow<ModeComparison> =
-        outfitEntryDao.getAllWithDetails().map(ModeComparisonPolicy::compare)
+        outfitEntryDao.getAllWithDetails().map(ModeComparisonPolicy::compare).flowOn(Dispatchers.Default)
 
     /**
      * Explorer's temperature chart for [activityType], re-emitted whenever its entries or the

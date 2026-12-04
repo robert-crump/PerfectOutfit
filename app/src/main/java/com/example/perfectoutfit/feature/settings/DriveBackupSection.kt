@@ -78,7 +78,7 @@ fun DriveBackupSection(
             SettingsRow(
                 icon = Icons.Filled.Cloud,
                 title = "Auto-backup to Drive",
-                summary = state.account?.let { "Connected as $it" } ?: "Not connected",
+                summary = state.account,
                 enabled = !state.isBusy,
                 onClick = {
                     start(DriveAction.CONNECTION) {
