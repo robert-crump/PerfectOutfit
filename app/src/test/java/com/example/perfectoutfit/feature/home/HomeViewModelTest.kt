@@ -73,7 +73,7 @@ class HomeViewModelTest {
         val entryDao = FakeOutfitEntryDao()
         val logging = OutfitLogging(
             entryDao, FakeOutfitItemDao(), FakeWeatherSnapshotDao(), FakeWorkoutHourDao(), FakeDatabaseTransactionRunner(), reminder,
-            FakeWidgetUpdater()
+            FakeWidgetUpdater(), clock
         )
         return HomeViewModel(
             locationSource = object : LocationSource {
@@ -85,7 +85,8 @@ class HomeViewModelTest {
             recommendations = Recommendations(entryDao, FakeClothingItemDao()),
             preferencesManager = PreferencesManager(FakePreferencesDataStore()),
             widgetForecastStore = WidgetForecastStore(FakePreferencesDataStore(), Json, clock),
-            widgetUpdater = FakeWidgetUpdater()
+            widgetUpdater = FakeWidgetUpdater(),
+            clock = clock
         )
     }
 
@@ -191,7 +192,8 @@ class HomeViewModelTest {
 
         viewModel.catchUpWithClock()
 
-        assertEquals(day.atTime(12, 0), viewModel.uiState.value.activeHour?.time)
+        // Opened at 12:50, so on the nearest hour.
+        assertEquals(day.atTime(13, 0), viewModel.uiState.value.activeHour?.time)
         assertEquals(1, api.forecastCalls)
     }
 
@@ -298,7 +300,8 @@ class HomeViewModelTest {
         viewModel.prepareCustomOutfit()
 
         val payload = handoff.take()!!
-        assertEquals(viewModel.uiState.value.hourlyWeather.take(3), payload.windowHours)
+        // From the start (13:00 at 12:50), not the current hour.
+        assertEquals((13..15).map { day.atTime(it, 0) }, payload.windowHours.map { it.time })
         assertEquals(day.atTime(14, 0), payload.selectedHourTime)
     }
 
@@ -314,6 +317,105 @@ class HomeViewModelTest {
 
         assertEquals(2, HomeViewModel.DEFAULT_LONG_WORKOUT_HOURS)
         assertEquals(23, HomeViewModel.MAX_LONG_WORKOUT_HOURS)
+    }
+
+    @Test
+    fun `the result step opens on the nearest hour, and the arrows can go back to now`() {
+        val viewModel = viewModel(LocationResult.Found(Place(50.8, 6.1, "Aachen")))
+
+        viewModel.selectActivityType(ActivityType.CYCLING)
+        assertEquals(day.atTime(13, 0), viewModel.uiState.value.activeHour?.time)
+        assertTrue(viewModel.uiState.value.canStartEarlier)
+
+        viewModel.shiftStart(-1)
+        assertEquals(day.atTime(12, 0), viewModel.uiState.value.activeHour?.time)
+        assertFalse(viewModel.uiState.value.canStartEarlier)
+
+        viewModel.shiftStart(-1)
+        assertEquals(day.atTime(12, 0), viewModel.uiState.value.activeHour?.time)
+    }
+
+    @Test
+    fun `moving the start one hour later dresses for that hour`() {
+        val viewModel = viewModel(LocationResult.Found(Place(50.8, 6.1, "Aachen")))
+        viewModel.selectActivityType(ActivityType.CYCLING)
+
+        viewModel.shiftStart(1)
+
+        assertEquals(day.atTime(14, 0), viewModel.uiState.value.activeHour?.time)
+        assertEquals(20, viewModel.uiState.value.activeDisplayTemp)
+        assertFalse(viewModel.uiState.value.isOutfitPending)
+        // The activity grid and Explorer stay on the current hour.
+        assertEquals(10, viewModel.uiState.value.currentDisplayTemp)
+    }
+
+    @Test
+    fun `a long workout's window and its coldest and warmest hours move with the start`() {
+        val viewModel = viewModel(LocationResult.Found(Place(50.8, 6.1, "Aachen")))
+        viewModel.selectActivityType(ActivityType.RUNNING, workoutDurationHours = 3)
+        viewModel.selectWorkoutTab(WorkoutTab.WARMEST)
+
+        viewModel.shiftStart(1)
+
+        val state = viewModel.uiState.value
+        assertEquals((14..16).map { day.atTime(it, 0) }, state.workoutWindow.map { it.time })
+        // Moving the start goes back to the coldest tab: 15 °C at 15:00 and 16:00, ties to the later.
+        assertEquals(WorkoutTab.COLDEST, state.activeWorkoutTab)
+        assertEquals(day.atTime(16, 0), state.activeHour?.time)
+        viewModel.selectWorkoutTab(WorkoutTab.WARMEST)
+        assertEquals(day.atTime(14, 0), viewModel.uiState.value.activeHour?.time)
+    }
+
+    @Test
+    fun `the start goes no later than the last hour the whole workout fits`() {
+        val viewModel = viewModel(LocationResult.Found(Place(50.8, 6.1, "Aachen")))
+        viewModel.selectActivityType(ActivityType.RUNNING, workoutDurationHours = 3)
+
+        viewModel.shiftStart(99)
+
+        // Hours are known up to 23:00, so a 3 h workout starts at 21:00 at the latest.
+        assertEquals((21..23).map { day.atTime(it, 0) }, viewModel.uiState.value.workoutWindow.map { it.time })
+        assertFalse(viewModel.uiState.value.canStartLater)
+    }
+
+    @Test
+    fun `using the outfit logs the chosen start's window`() {
+        val handoff = LiveOutfitHandoffStore()
+        val viewModel = viewModel(handoff) { LocationResult.Found(Place(50.8, 6.1, "Aachen")) }
+        viewModel.selectActivityType(ActivityType.RUNNING, workoutDurationHours = 3)
+        viewModel.shiftStart(1)
+        assertEquals(day.atTime(16, 0), viewModel.uiState.value.activeHour?.time)
+
+        viewModel.acceptRecommendation(recommendation)
+
+        assertEquals(AcceptState.SAVED, viewModel.uiState.value.acceptState)
+        val call = reminder.showCalls.single()
+        assertEquals(3, call.durationHours)
+        assertEquals(day.atTime(16, 0).toInstant(ZoneOffset.UTC).toEpochMilli(), call.dateMs)
+    }
+
+    @Test
+    fun `a chosen start still ahead is kept on resume`() {
+        val viewModel = viewModel(LocationResult.Found(Place(50.8, 6.1, "Aachen")))
+        viewModel.selectActivityType(ActivityType.CYCLING)
+        viewModel.shiftStart(2)
+        clock.advance(Duration.ofMinutes(14))
+
+        viewModel.catchUpWithClock()
+
+        assertEquals(day.atTime(13, 0), viewModel.uiState.value.hourlyWeather.first().time)
+        assertEquals(day.atTime(15, 0), viewModel.uiState.value.activeHour?.time)
+    }
+
+    @Test
+    fun `a start that has passed by resume moves to the nearest hour`() {
+        val viewModel = viewModel(LocationResult.Found(Place(50.8, 6.1, "Aachen")))
+        viewModel.selectActivityType(ActivityType.CYCLING)
+        clock.advance(Duration.ofMinutes(170)) // 15:40
+
+        viewModel.catchUpWithClock()
+
+        assertEquals(day.atTime(16, 0), viewModel.uiState.value.activeHour?.time)
     }
 
     private val recommendation = OutfitEntryWithDetails(

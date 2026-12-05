@@ -4,8 +4,8 @@ import com.example.perfectoutfit.core.model.isRainLikely
 import java.time.LocalDateTime
 
 /**
- * Rain is likely from [from] on ([startsNow] when that is the current hour), peaking at
- * [peakPercent] for the rest of that day.
+ * Rain is likely from [from] on ([startsNow] when that is the current clock hour, not merely
+ * the workout's start), peaking at [peakPercent] for the rest of that day.
  */
 data class RainAhead(val from: LocalDateTime, val startsNow: Boolean, val peakPercent: Int)
 
@@ -19,18 +19,18 @@ object WeatherThresholds {
     fun isUvHigh(uvIndex: Int): Boolean = uvIndex >= 5
 
     /**
-     * The first hour, from the first of [hours] (the current hour) to the end of its day, whose
-     * rain is likely ([isRainLikely]: at least 50% as displayed), with the day's remaining
-     * peak; null if none.
+     * The first hour, from the workout's start ([startIndex] into [hours], whose first is the
+     * current hour) to the end of the start's day, whose rain is likely ([isRainLikely]: at least
+     * 50% as displayed), with that day's remaining peak; null if none.
      */
-    fun rainAhead(hours: List<HourlyWeather>): RainAhead? {
-        val now = hours.firstOrNull() ?: return null
-        val restOfDay = hours.takeWhile { it.time.toLocalDate() == now.time.toLocalDate() }
+    fun rainAhead(hours: List<HourlyWeather>, startIndex: Int = 0): RainAhead? {
+        val start = hours.getOrNull(startIndex) ?: return null
+        val restOfDay = hours.drop(startIndex).takeWhile { it.time.toLocalDate() == start.time.toLocalDate() }
         val first = restOfDay.firstOrNull { it.isRainLikely }
             ?: return null
         return RainAhead(
             from = first.time,
-            startsNow = first === now,
+            startsNow = first === hours.first(),
             peakPercent = restOfDay.maxOf { it.precipitationProbabilityPercent }
         )
     }

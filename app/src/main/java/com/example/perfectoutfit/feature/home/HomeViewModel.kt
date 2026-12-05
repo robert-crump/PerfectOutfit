@@ -29,6 +29,8 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 import java.io.IOException
+import java.time.Clock
+import java.time.LocalDateTime
 import javax.inject.Inject
 
 enum class WorkoutTab { COLDEST, WARMEST }
@@ -64,27 +66,44 @@ data class HomeUiState(
     val error: HomeError? = null,
     val workoutDurationHours: Int = HomeViewModel.SINGLE_HOUR,
     val activeWorkoutTab: WorkoutTab = WorkoutTab.COLDEST,
-    val coldestHourIndex: Int = 0,
-    val warmestHourIndex: Int = 0,
+    /** The workout's start hour ([WorkoutStart]); null until hours are known. */
+    val startTime: LocalDateTime? = null,
     val coldestRecommendation: OutfitEntryWithDetails? = null,
     val warmestRecommendation: OutfitEntryWithDetails? = null,
     val acceptState: AcceptState = AcceptState.IDLE,
     /** The outfit for the current hours is still being worked out; Home shows a spinner instead. */
     val isPreparingOutfit: Boolean = false,
-) {
     /**
-     * The one hour Home dresses for. On the result step it is the first hour, or a long workout's
+     * The start moved and the outfit for it is still being worked out: the previous one stays
+     * shown, but can't be used or edited.
+     */
+    val isOutfitPending: Boolean = false,
+) {
+    /** Index of [startTime] in [hourlyWeather]; the current hour when it isn't there. */
+    val startIndex: Int get() = hourlyWeather.indexOfFirst { it.time == startTime }.coerceAtLeast(0)
+    val canStartEarlier: Boolean get() = startIndex > 0
+    val canStartLater: Boolean get() =
+        startIndex < WorkoutStart.lastStartIndex(hourlyWeather, workoutDurationHours)
+
+    /** Every hour of the workout, from its start on (it may cross midnight): what a log stores. */
+    val workoutWindow: List<HourlyWeather> get() =
+        hourlyWeather.drop(startIndex).take(workoutDurationHours)
+
+    private val extremes: Pair<Int, Int> get() =
+        Recommendations.workoutExtremes(workoutWindow, workoutDurationHours, useApparentTemperature)
+    val coldestHourIndex: Int get() = startIndex + extremes.first
+    val warmestHourIndex: Int get() = startIndex + extremes.second
+
+    /**
+     * The one hour Home dresses for. On the result step it is the start hour, or a long workout's
      * coldest/warmest; on the activity grid (and for Explorer) it is the current hour.
      */
     val activeHourIndex: Int get() = when {
-        workoutDurationHours <= HomeViewModel.SINGLE_HOUR -> 0
+        workoutDurationHours <= HomeViewModel.SINGLE_HOUR -> startIndex
         activeWorkoutTab == WorkoutTab.COLDEST -> coldestHourIndex
         else -> warmestHourIndex
     }
     val activeHour: HourlyWeather? get() = hourlyWeather.getOrNull(activeHourIndex)
-
-    /** Every hour of the workout, from the current hour on (it may cross midnight): what a log stores. */
-    val workoutWindow: List<HourlyWeather> get() = hourlyWeather.take(workoutDurationHours)
     val activeRecommendation: OutfitEntryWithDetails? get() = when {
         activeWorkoutTab == WorkoutTab.COLDEST || workoutDurationHours <= HomeViewModel.SINGLE_HOUR ->
             coldestRecommendation
@@ -94,7 +113,7 @@ data class HomeUiState(
         activeHour?.roundedReferenceTemp(useApparentTemperature) ?: 0
 
     /** The workout window's wettest rain class: what both recommendations were matched for. */
-    val windowRainClass: RainClass get() = Recommendations.windowRainClass(hourlyWeather, workoutDurationHours)
+    val windowRainClass: RainClass get() = Recommendations.windowRainClass(workoutWindow, workoutDurationHours)
 
     /** The current hour's rounded reference temperature: what the activity grid and Explorer show. */
     val currentDisplayTemp: Int? get() = displayTempAt(0)
@@ -113,7 +132,8 @@ class HomeViewModel @Inject constructor(
     private val recommendations: Recommendations,
     private val preferencesManager: PreferencesManager,
     private val widgetForecastStore: WidgetForecastStore,
-    private val widgetUpdater: WidgetUpdater
+    private val widgetUpdater: WidgetUpdater,
+    private val clock: Clock
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(HomeUiState())
@@ -171,10 +191,11 @@ class HomeViewModel @Inject constructor(
             selectedActivityType = activityType,
             workoutDurationHours = duration,
             activeWorkoutTab = WorkoutTab.COLDEST,
+            // A tile or widget tap always starts afresh, on the nearest hour.
+            startTime = WorkoutStart.resolve(null, hours, duration, now()),
             coldestRecommendation = null,
             warmestRecommendation = null,
-            coldestHourIndex = -1,
-            warmestHourIndex = -1
+            isOutfitPending = false
         )
         viewModelScope.launch {
             preferencesManager.setSelectedActivityType(activityType)
@@ -187,12 +208,32 @@ class HomeViewModel @Inject constructor(
     }
 
     /**
+     * Moves the workout's start [hours] later (or earlier, when negative), within the current hour
+     * and the last start where the whole workout fits. The weather follows at once; the outfit
+     * for the new window is pending until it is worked out.
+     */
+    fun shiftStart(hours: Int) {
+        val state = _uiState.value
+        if (state.hourlyWeather.isEmpty()) return
+        val last = WorkoutStart.lastStartIndex(state.hourlyWeather, state.workoutDurationHours)
+        val index = (state.startIndex + hours).coerceIn(0, last)
+        if (index == state.startIndex) return
+        _uiState.value = state.copy(
+            startTime = state.hourlyWeather[index].time,
+            activeWorkoutTab = WorkoutTab.COLDEST,
+            isOutfitPending = true
+        )
+        viewModelScope.launch { refreshRecommendation() }
+    }
+
+    /**
      * Accept recommendation: saves a new outfit entry and schedules a rating notification.
      * [HomeUiState.acceptState] reports the outcome; a second accept while one is saving is ignored.
      */
     fun acceptRecommendation(recommendation: OutfitEntryWithDetails) {
         val state = _uiState.value
-        if (state.acceptState == AcceptState.SAVING) return
+        // While the start's outfit is pending, the shown one belongs to the previous start.
+        if (state.acceptState == AcceptState.SAVING || state.isOutfitPending) return
         val weather = state.activeHour
         val location = forecast.location
         if (weather == null || location == null) {
@@ -286,6 +327,7 @@ class HomeViewModel @Inject constructor(
                 isLoading = false,
                 isRefreshing = false,
                 hourlyWeather = displayHours,
+                startTime = resolveStart(displayHours),
                 isPreparingOutfit = !keepOutfit,
                 loadingMessage = PREPARING_MESSAGE,
                 error = null
@@ -318,30 +360,31 @@ class HomeViewModel @Inject constructor(
         val useApparent = _uiState.value.useApparentTemperature
         val duration = _uiState.value.workoutDurationHours
         val hours = _uiState.value.hourlyWeather
+        val start = _uiState.value.startTime
         val isCurrent = {
             _uiState.value.selectedActivityType == activityType &&
                 _uiState.value.workoutDurationHours == duration &&
-                _uiState.value.hourlyWeather === hours
+                _uiState.value.hourlyWeather === hours &&
+                _uiState.value.startTime == start
         }
 
-        // Discarded if activityType, duration or the hours changed while it queried: a newer
-        // refresh is then on its way and settles the spinner instead.
+        // Discarded if activityType, duration, the hours or the start changed while it queried:
+        // a newer refresh is then on its way and settles the spinner instead.
         val window = recommendations.findForWorkoutWindow(
             activityType = activityType,
-            hours = hours,
+            hours = _uiState.value.workoutWindow,
             durationHours = duration,
             useApparent = useApparent,
             isCurrent = isCurrent
         )
         if (!isCurrent()) return
 
-        val state = _uiState.value.copy(isPreparingOutfit = catchingUp)
+        // The window's coldest/warmest hours are derived from the state (HomeUiState.extremes).
+        val state = _uiState.value.copy(isPreparingOutfit = catchingUp, isOutfitPending = false)
         _uiState.value = when {
             window == null -> state
             duration <= SINGLE_HOUR -> state.copy(coldestRecommendation = window.coldest)
             else -> state.copy(
-                coldestHourIndex = window.coldestHourIndex,
-                warmestHourIndex = window.warmestHourIndex,
                 coldestRecommendation = window.coldest,
                 warmestRecommendation = window.warmest
             )
@@ -387,14 +430,25 @@ class HomeViewModel @Inject constructor(
                     catchingUp = false
                 }
             }
+            val hours = currentDisplayWindow()
+            val start = resolveStart(hours)
+            val tab = _uiState.value.activeWorkoutTab
             _uiState.value = _uiState.value.copy(
-                hourlyWeather = currentDisplayWindow(),
-                coldestHourIndex = -1,
-                warmestHourIndex = -1
+                hourlyWeather = hours,
+                startTime = start,
+                // A start that had to move gets a new window, so its coldest hour comes first.
+                activeWorkoutTab = if (start == _uiState.value.startTime) tab else WorkoutTab.COLDEST
             )
             refreshRecommendation()
         }
     }
+
+    /** The shown start over new [hours]: kept while still valid, else moved (see [WorkoutStart.resolve]). */
+    private fun resolveStart(hours: List<HourlyWeather>): LocalDateTime? = WorkoutStart.resolve(
+        _uiState.value.startTime, hours, _uiState.value.workoutDurationHours, now()
+    )
+
+    private fun now(): LocalDateTime = LocalDateTime.now(clock)
 
     /** The forecast's window from the current clock hour, or the shown hours while none is known. */
     private fun currentDisplayWindow(): List<HourlyWeather> =

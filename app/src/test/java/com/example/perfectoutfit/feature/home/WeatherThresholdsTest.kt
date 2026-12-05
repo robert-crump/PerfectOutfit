@@ -74,4 +74,17 @@ class WeatherThresholdsTest {
     fun `the peak ignores hours after midnight`() {
         assertEquals(60, WeatherThresholds.rainAhead(hours(0, 60, 0, 0, 90))?.peakPercent)
     }
+
+    @Test
+    fun `rain ahead counts from the workout's start, not the current hour`() {
+        // 20:00 wet, 21:00 dry, 22:00 wet: a 21:00 start ignores 20:00 and its peak.
+        val rain = WeatherThresholds.rainAhead(hours(90, 0, 60), startIndex = 1)
+        assertEquals(RainAhead(from = start.plusHours(2), startsNow = false, peakPercent = 60), rain)
+    }
+
+    @Test
+    fun `rain in a later start hour is from that hour, not now`() {
+        val rain = WeatherThresholds.rainAhead(hours(0, 70), startIndex = 1)
+        assertEquals(RainAhead(from = start.plusHours(1), startsNow = false, peakPercent = 70), rain)
+    }
 }

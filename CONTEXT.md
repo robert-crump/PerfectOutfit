@@ -59,12 +59,12 @@ values plainly.
 
 ### Rain ahead
 When Home's weather card shows its rain hint: `WeatherThresholds.rainAhead`, the first
-hour from now to the end of today where rain is likely (`isRainLikely`: probability `>= 50%`
-as displayed, so a raw 45% counts; see [weather formatting](#weather-formatting)), with the
-day's remaining peak. It is judged from the current hour, not the hour being dressed for
+hour from the [workout start](#workout-start) to the end of the start's day where rain is likely (`isRainLikely`: probability `>= 50%`
+as displayed, so a raw 45% counts; see [weather formatting](#weather-formatting)), with that
+day's remaining peak. It is judged from the start, not the hour being dressed for
 (a long workout's coldest/warmest hour), because it answers what to pack, not what to wear;
-rain after midnight doesn't count. When the current hour itself is likely, the hint says
-"Rain likely now" instead of a start time. The hint names its own time because the card's Rain
+rain before the start or after the start day's midnight doesn't count. Only when the start is the current hour and it is itself likely does the hint say
+"Rain likely now"; a later start hour that is likely reads "from 16:00". The hint names its own time because the card's Rain
 value above it is the dressed-for hour's probability, not today's.
 
 ### Rain class
@@ -101,7 +101,7 @@ log wizard (its hour details and summary). The history entry's Rate screen share
 shows no amount.
 
 ### Weather card
-Home's view of an hour. On the result step it is the hour being dressed for (the first hour,
+Home's view of an hour. On the result step it is the hour being dressed for (the [workout start](#workout-start),
 or a long workout's coldest/warmest): its [reference temperature](#reference-temperature),
 then "Feels like (Actual 7°C)" — the basis, with the other value in brackets — then the place
 and "Now" (the current clock hour) or the hour's time; below, UV, wind and rain (with a small
@@ -112,6 +112,26 @@ always for the current hour. Which hour that is — the dressed-for hour — is 
 ViewModel (`HomeUiState.activeHour`; `currentDisplayTemp` for the grid and the Explorer
 shortcut, which therefore always gets the current hour's temperature). The long-workout
 duration bounds (2–23 h) live there too.
+
+### Workout start
+The hour Home's workout starts at (issue #57), picked on the result step with the ‹ › arrows
+above the weather card (and above Coldest/Warmest): "Now" for the current clock hour, else its
+time; a long workout shows its window ("16:00 – 19:00"). It is stored as a time
+(`HomeUiState.startTime`), never an index; the rules live in `WorkoutStart`
+(`feature/home/WorkoutStart.kt`).
+
+- **Default** (every tile tap or widget launch): the nearest hour, the next one from :30 on
+  (15:55 → 16:00); ← can still go back to the current hour.
+- **Range:** the current hour up to the last start where the whole workout fits in the
+  [display window](#display-window). At either end the arrow is disabled, not hidden.
+- **Moving hours** (resume, refresh, clock catch-up): a start still in range is kept; one that has
+  passed gets the default again; one beyond the range moves back to the last that fits.
+- Moving the start moves the whole [workout window](#recommendation), so the coldest/warmest hours,
+  the window's rain class and what a log stores all follow, and the long-workout tab goes back to
+  Coldest. The weather card follows at once; until the new outfit is worked out
+  (`isOutfitPending`), the previous one stays shown but can't be used or edited, and a result
+  for a start since moved past is discarded.
+- The activity grid and the Explorer shortcut stay on the current hour.
 
 ### Rating reminder
 The notification that asks the user to rate an outfit entry after a workout (activity
@@ -203,7 +223,7 @@ against the target's as expected. Items carry no rain flag.
 has any (the Rate screen passes the logged hour's class as worn). A result exists exactly when
 any rated entry lies within ±2 °C, which is all the widget's lit state needs.
 
-**Workout window:** for a workout of N hours, the first N forecast hours are the window;
+**Workout window:** for a workout of N hours, the N forecast hours from the [workout start](#workout-start) are the window;
 the *coldest* and *warmest* hours (by reference temperature, ties going to the later hour)
 each get their own recommendation. A one-hour window has coldest == warmest. Both are matched for the window's
 *wettest* expected rain class (`Recommendations.windowRainClass`): you dress once for the whole
@@ -273,13 +293,13 @@ The persisted record of one outfit worn for one workout (`OutfitEntry`): its
 
 **Logged hour:** the one hour an entry is stored under (its snapshot and `createdAt`), which
 matching, the chart, mode comparison, rain class and History all read. A live log's is the
-hour Home dressed for: the first hour, or a long workout's coldest/warmest (whichever tab was
+hour Home dressed for: the [workout start](#workout-start), or a long workout's coldest/warmest (whichever tab was
 open). A past log's is the picked start hour. The two differ on purpose; don't "fix" one to match the other.
 
 **Workout hours (issue #54), stored only:** every log stores each hour of its workout as a
 `WorkoutHour` row (`workout_hours`, owned by the entry, deleted with it; no place of its own,
 it is the snapshot's), the logged hour included, so a 1 h log has one row. A live log's window
-is Home's `workoutWindow` (`hourlyWeather.take(duration)`, may cross midnight), handed to the
+is Home's `workoutWindow` (`duration` hours from the [workout start](#workout-start), may cross midnight), handed to the
 wizard in `LiveOutfitPayload.windowHours`. A past log's is the picked hour plus the
 `duration − 1` after it, picked on When & where (1 h up to `WorkoutDuration.MAX_HOURS`, capped
 at the end of the picked day, so it never crosses midnight). Entries saved before Room version 8
@@ -288,9 +308,10 @@ have no rows: their window is unknown. Nothing reads the rows yet; History shows
 **Timing fields (issue #55), stored only:** `loggedAt` is the wall clock at save, `logMode` the
 `LogMode` it was logged with (LIVE/PAST, `core/model/LogMode.kt`), and `plannedDurationHours`
 the workout's length in hours, always its number of workout hours (null for past logs saved
-before the past-log duration picker, whose 1 h was a default nobody picked). For a live log `loggedAt` is about when the activity started, so
-`ratedAt − loggedAt` hints at how long it really lasted; a past log's `loggedAt` is just when it
-was backfilled. All three are null on entries saved before Room version 7. Nothing reads them yet.
+before the past-log duration picker, whose 1 h was a default nobody picked). A live log may be
+planned ahead ([workout start](#workout-start)) and stays `LIVE`, so `loggedAt` can be hours before
+the workout; its start is its first workout hour, and `ratedAt −` that hints at how long it
+really lasted. A past log's `loggedAt` is just when it was backfilled. All three are null on entries saved before Room version 7. Nothing reads them yet.
 **`ratedAt` rule:** stamped when the rating is first set or changes value; re-saving the same
 rating (e.g. editing only items or notes on the rate screen) keeps it.
 

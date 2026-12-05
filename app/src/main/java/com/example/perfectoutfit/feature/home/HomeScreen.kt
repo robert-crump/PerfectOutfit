@@ -27,6 +27,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Umbrella
 import androidx.compose.material.icons.filled.Warning
@@ -66,6 +68,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -219,7 +223,8 @@ fun HomeScreen(
                 val recommendation = uiState.activeRecommendation
                 ResultActionBar(
                     label = if (recommendation != null) "Use outfit" else "Choose outfit",
-                    enabled = uiState.acceptState != AcceptState.SAVING,
+                    // The outfit shown while the start's is pending belongs to the previous start.
+                    enabled = uiState.acceptState != AcceptState.SAVING && !uiState.isOutfitPending,
                     onClick = {
                         if (recommendation != null) {
                             viewModel.acceptRecommendation(recommendation)
@@ -261,6 +266,7 @@ fun HomeScreen(
                     },
                     onRefresh = viewModel::refreshWeather,
                     onWorkoutTabSelected = viewModel::selectWorkoutTab,
+                    onShiftStart = viewModel::shiftStart,
                     showOpenSettings = showOpenSettings,
                     onOpenSettings = { context.openAppSettings() },
                     modifier = Modifier.weight(1f)
@@ -431,6 +437,7 @@ private fun ResultStep(
     onEditOutfit: () -> Unit,
     onRefresh: () -> Unit,
     onWorkoutTabSelected: (WorkoutTab) -> Unit,
+    onShiftStart: (Int) -> Unit,
     showOpenSettings: Boolean,
     onOpenSettings: () -> Unit,
     modifier: Modifier = Modifier
@@ -486,14 +493,17 @@ private fun ResultStep(
                     }
                 }
             } else {
+                if (uiState.hourlyWeather.isNotEmpty()) {
+                    StartHourSelector(uiState = uiState, onShiftStart = onShiftStart)
+                }
                 if (uiState.workoutDurationHours >= 2) {
                     WorkoutHourSelector(uiState = uiState, onWorkoutTabSelected = onWorkoutTabSelected)
                 }
 
                 val currentWeather = uiState.activeHour
                 if (currentWeather != null) {
-                    // Judged from now, not the workout's hour: it's about what to pack, not what to wear.
-                    val rainAhead = WeatherThresholds.rainAhead(uiState.hourlyWeather)
+                    // Judged from the start, not the dressed-for hour: it's about what to pack, not what to wear.
+                    val rainAhead = WeatherThresholds.rainAhead(uiState.hourlyWeather, uiState.startIndex)
                     WeatherCard(
                         displayTemp = uiState.activeDisplayTemp,
                         weather = currentWeather,
@@ -518,7 +528,7 @@ private fun ResultStep(
                         useApparentTemperature = uiState.useApparentTemperature,
                         targetTemp = uiState.activeDisplayTemp,
                         targetRain = uiState.windowRainClass,
-                        onEditOutfit = onEditOutfit
+                        onEditOutfit = onEditOutfit.takeUnless { uiState.isOutfitPending }
                     )
                 } else {
                     NoRecommendationCard(
@@ -547,6 +557,39 @@ private fun ResultActionBar(label: String, enabled: Boolean, onClick: () -> Unit
                 .height(56.dp)
         ) {
             Text(label, style = MaterialTheme.typography.titleMedium)
+        }
+    }
+}
+
+/**
+ * The workout's start hour between an earlier and a later arrow (issue #57): "Now" for the current
+ * clock hour, else its time; a long workout shows its whole window ("16:00 – 19:00"). At either
+ * end the arrow is disabled, not hidden, so the label stays centred.
+ */
+@Composable
+private fun StartHourSelector(uiState: HomeUiState, onShiftStart: (Int) -> Unit) {
+    val start = uiState.hourlyWeather.getOrNull(uiState.startIndex)?.time ?: return
+    val startLabel = if (uiState.startIndex == 0) "Now" else start.format(HOUR_FORMAT)
+    val label = if (uiState.workoutDurationHours >= 2) {
+        "$startLabel – ${start.plusHours(uiState.workoutDurationHours.toLong()).format(HOUR_FORMAT)}"
+    } else startLabel
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        IconButton(onClick = { onShiftStart(-1) }, enabled = uiState.canStartEarlier) {
+            Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, contentDescription = "Earlier start")
+        }
+        Text(
+            text = label,
+            style = MaterialTheme.typography.titleMedium,
+            textAlign = TextAlign.Center,
+            modifier = Modifier
+                .weight(1f)
+                .semantics { contentDescription = "Start ${if (uiState.startIndex == 0) "now" else startLabel}" }
+        )
+        IconButton(onClick = { onShiftStart(1) }, enabled = uiState.canStartLater) {
+            Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = "Later start")
         }
     }
 }
