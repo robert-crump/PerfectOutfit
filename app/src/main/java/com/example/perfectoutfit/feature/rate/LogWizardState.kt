@@ -208,6 +208,8 @@ data class LogWizardState(
     fun toggleItem(itemId: Long): LogWizardState =
         copy(itemIds = if (itemId in itemIds) itemIds - itemId else itemIds + itemId)
 
+    fun selectItem(itemId: Long): LogWizardState = copy(itemIds = itemIds + itemId)
+
     fun rate(rating: ComfortRating?): LogWizardState = copy(rating = rating)
 
     fun setNotes(notes: String): LogWizardState = copy(notes = notes)

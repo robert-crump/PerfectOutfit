@@ -6,8 +6,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -23,17 +21,11 @@ import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ExposedDropdownMenuBox
-import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.ExtendedFloatingActionButton
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.MenuAnchorType
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
@@ -47,13 +39,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.res.painterResource
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.example.perfectoutfit.core.model.ActivityType
-import com.example.perfectoutfit.core.model.ALL_BODY_PARTS_HEAD_TO_TOE
 import com.example.perfectoutfit.core.model.headToToeGroups
 import com.example.perfectoutfit.core.model.BodyPart
 import com.example.perfectoutfit.ui.components.BodyPartSection
@@ -206,84 +195,12 @@ fun CatalogScreen(
     }
 
     when (val state = dialogState) {
-        is CatalogDialogState.Add -> {
-            var text by remember { mutableStateOf("") }
-            var selectedBodyPart by remember { mutableStateOf(state.bodyPart) }
-            var activityTypes by remember { mutableStateOf(state.activityTypes) }
-            var bodyPartExpanded by remember { mutableStateOf(false) }
-
-            AlertDialog(
-                onDismissRequest = viewModel::dismissDialog,
-                title = {
-                    Text(
-                        if (selectedBodyPart != null)
-                            "Add Item to ${selectedBodyPart!!.displayName}"
-                        else
-                            "Add Item"
-                    )
-                },
-                text = {
-                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        if (state.bodyPart == null) {
-                            // FAB mode: user picks a body part
-                            ExposedDropdownMenuBox(
-                                expanded = bodyPartExpanded,
-                                onExpandedChange = { bodyPartExpanded = it }
-                            ) {
-                                OutlinedTextField(
-                                    value = selectedBodyPart?.displayName ?: "Select category",
-                                    onValueChange = {},
-                                    readOnly = true,
-                                    label = { Text("Category") },
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .menuAnchor(MenuAnchorType.PrimaryNotEditable),
-                                    trailingIcon = {
-                                        ExposedDropdownMenuDefaults.TrailingIcon(bodyPartExpanded)
-                                    }
-                                )
-                                ExposedDropdownMenu(
-                                    expanded = bodyPartExpanded,
-                                    onDismissRequest = { bodyPartExpanded = false }
-                                ) {
-                                    ALL_BODY_PARTS_HEAD_TO_TOE.forEach { bp ->
-                                        DropdownMenuItem(
-                                            text = { Text(bp.displayName) },
-                                            onClick = {
-                                                selectedBodyPart = bp
-                                                bodyPartExpanded = false
-                                            }
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                        OutlinedTextField(
-                            value = text,
-                            onValueChange = { text = it },
-                            label = { Text("Item name") },
-                            singleLine = true,
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                        ActivityTypeChips(
-                            selected = activityTypes,
-                            onSelectedChange = { activityTypes = it }
-                        )
-                    }
-                },
-                confirmButton = {
-                    TextButton(
-                        onClick = { viewModel.addItem(selectedBodyPart, text, activityTypes) },
-                        enabled = selectedBodyPart != null && text.isNotBlank() && activityTypes.isNotEmpty()
-                    ) {
-                        Text("Add")
-                    }
-                },
-                dismissButton = {
-                    TextButton(onClick = viewModel::dismissDialog) { Text("Cancel") }
-                }
-            )
-        }
+        is CatalogDialogState.Add -> AddItemDialog(
+            initialBodyPart = state.bodyPart,
+            initialActivityTypes = state.activityTypes,
+            onAdd = viewModel::addItem,
+            onDismiss = viewModel::dismissDialog
+        )
 
         is CatalogDialogState.Edit -> {
             var text by remember(state.item.id) { mutableStateOf(state.item.name) }
@@ -342,39 +259,5 @@ fun CatalogScreen(
         }
 
         CatalogDialogState.Hidden -> {}
-    }
-}
-
-/** Multi-select activity type chips (icon + label) for an item's activity types. */
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun ActivityTypeChips(
-    selected: Set<ActivityType>,
-    onSelectedChange: (Set<ActivityType>) -> Unit
-) {
-    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Text("Activities", style = MaterialTheme.typography.labelLarge)
-        FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            ActivityType.entries.forEach { activityType ->
-                val isSelected = activityType in selected
-                FilterChip(
-                    selected = isSelected,
-                    onClick = {
-                        onSelectedChange(if (isSelected) selected - activityType else selected + activityType)
-                    },
-                    label = { Text(activityType.displayName) },
-                    leadingIcon = {
-                        Icon(
-                            painter = painterResource(activityType.iconRes),
-                            contentDescription = null,
-                            modifier = Modifier.size(FilterChipDefaults.IconSize)
-                        )
-                    }
-                )
-            }
-        }
     }
 }

@@ -29,6 +29,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.MyLocation
 import androidx.compose.material.icons.filled.Place
@@ -76,6 +77,8 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.perfectoutfit.R
+import com.example.perfectoutfit.feature.catalog.AddItemDialog
+import com.example.perfectoutfit.core.model.ActivityType
 import com.example.perfectoutfit.core.model.ClothingItem
 import com.example.perfectoutfit.core.model.Place
 import com.example.perfectoutfit.core.model.formatPercent
@@ -182,7 +185,9 @@ fun LogOutfitScreen(
         ) { step ->
             when (step) {
                 LogStep.WHEN_WHERE -> WhenWhereStep(wizard, canGoNext, viewModel)
-                LogStep.ITEMS -> ItemsStep(wizard, canGoNext, uiState.likelyItemIds, availableItems, viewModel, onBack = back)
+                LogStep.ITEMS -> ItemsStep(
+                    wizard, canGoNext, uiState.likelyItemIds, availableItems, uiState.activityType, viewModel, onBack = back
+                )
                 LogStep.SUMMARY -> SummaryStep(wizard, canGoNext, availableItems, viewModel, onBack = back)
                 LogStep.RATING -> RatingStep(wizard, canGoNext, viewModel)
             }
@@ -443,9 +448,11 @@ private fun ItemsStep(
     canGoNext: Boolean,
     likelyItemIds: Set<Long>,
     availableItems: List<ClothingItem>,
+    activityType: ActivityType,
     viewModel: LogOutfitViewModel,
     onBack: () -> Unit
 ) {
+    var showAddDialog by rememberSaveable { mutableStateOf(false) }
     val hasLikely = likelyItemIds.isNotEmpty()
     val (likelyItems, otherItems) = availableItems.inHeadToToeOrder().partition { hasLikely && it.id in likelyItemIds }
 
@@ -471,6 +478,26 @@ private fun ItemsStep(
             } else {
                 ItemsCard("All Items", otherItems, wizard.itemIds, viewModel::toggleItem)
             }
+
+            // An item missing from the wardrobe can be added (and is selected) without leaving the log.
+            TextButton(onClick = { showAddDialog = true }) {
+                Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(8.dp))
+                Text("Add item")
+            }
+        }
+
+        if (showAddDialog) {
+            AddItemDialog(
+                initialBodyPart = null,
+                initialActivityTypes = emptySet(),
+                lockedActivityType = activityType,
+                onAdd = { bodyPart, name, activityTypes ->
+                    viewModel.addItem(bodyPart, name, activityTypes)
+                    showAddDialog = false
+                },
+                onDismiss = { showAddDialog = false }
+            )
         }
 
         Surface(

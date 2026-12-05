@@ -19,7 +19,10 @@ activity type). The Wardrobe lists an activity type's items through that join; A
 the activity type being viewed, Edit changes name and set. Deleting an item removes it
 everywhere — from every activity type and every outfit entry. The Rate/Edit outfit screen
 offers the entry's activity type's items plus any item already on the entry, so an item
-later untagged from that activity type is never hidden or silently dropped.
+later untagged from that activity type is never hidden or silently dropped. The log wizard's items
+step (live and past, not the Rate/Edit screen) can also add an item, through the Wardrobe's
+`AddItemDialog` with the log's activity type ticked and locked; the new item is selected and
+stays in the wardrobe even if the log is discarded (issue #56).
 
 **Default catalog:** a fresh install seeds each default item with its set of activity
 types. The Cycling gloves and Running's Ski Mask are also tagged Bike commute and Walking

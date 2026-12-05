@@ -5,6 +5,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.perfectoutfit.core.datastore.PreferencesManager
 import com.example.perfectoutfit.core.model.ActivityType
+import com.example.perfectoutfit.core.model.BodyPart
 import com.example.perfectoutfit.core.model.ClothingItem
 import com.example.perfectoutfit.core.model.ComfortRating
 import com.example.perfectoutfit.core.model.Place
@@ -64,7 +65,7 @@ class LogOutfitViewModel @Inject constructor(
     savedStateHandle: SavedStateHandle,
     private val outfitLogging: OutfitLogging,
     private val recommendations: Recommendations,
-    catalogRepository: CatalogRepository,
+    private val catalogRepository: CatalogRepository,
     private val forecast: Forecast,
     private val liveOutfitHandoffStore: LiveOutfitHandoffStore,
     private val preferencesManager: PreferencesManager,
@@ -158,6 +159,19 @@ class LogOutfitViewModel @Inject constructor(
     }
 
     fun toggleItem(itemId: Long) = updateWizard { it.toggleItem(itemId) }
+
+    /**
+     * Adds an item to the wardrobe, tagged with the wizard's activity type plus [extraActivityTypes],
+     * and selects it. It stays in the wardrobe even if this log is never saved.
+     */
+    fun addItem(bodyPart: BodyPart, name: String, extraActivityTypes: Set<ActivityType>) {
+        if (name.isBlank()) return
+        val activityTypes = extraActivityTypes + _uiState.value.activityType
+        viewModelScope.launch {
+            val id = catalogRepository.addItem(bodyPart, name.trim(), activityTypes)
+            updateWizard { it.selectItem(id) }
+        }
+    }
 
     fun setRating(rating: ComfortRating?) = updateWizard { it.rate(rating) }
 

@@ -24,6 +24,7 @@ internal fun logOutfitViewModel(
     entryDao: FakeOutfitEntryDao = FakeOutfitEntryDao(),
     snapshotDao: FakeWeatherSnapshotDao = FakeWeatherSnapshotDao(),
     handoff: LiveOutfitHandoffStore = LiveOutfitHandoffStore(),
+    itemDao: FakeClothingItemDao = FakeClothingItemDao(),
     geocodingApi: GeocodingApi = object : GeocodingApi {
         override suspend fun search(query: String, count: Int) = GeocodingResponse(emptyList())
     }
@@ -31,7 +32,7 @@ internal fun logOutfitViewModel(
     savedStateHandle = SavedStateHandle(mapOf("isLive" to isLive)),
     outfitLogging = outfitLoggingOver(entryDao = entryDao, snapshotDao = snapshotDao),
     recommendations = Recommendations(entryDao, FakeClothingItemDao()),
-    catalogRepository = CatalogRepository(FakeClothingItemDao(), entryDao, FakeDatabaseTransactionRunner()),
+    catalogRepository = CatalogRepository(itemDao, entryDao, FakeDatabaseTransactionRunner()),
     forecast = forecast,
     liveOutfitHandoffStore = handoff,
     // Stored preferences are the defaults (activity type CYCLING).
