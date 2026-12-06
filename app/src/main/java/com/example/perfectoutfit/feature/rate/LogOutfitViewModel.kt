@@ -47,6 +47,8 @@ data class LogOutfitUiState(
     val activityType: ActivityType = ActivityType.CYCLING,
     /** Items the recommendation expects at the picked hour (a hint for the items step). */
     val likelyItemIds: Set<Long> = emptySet(),
+    /** The temperature preference: the weather card leads with the apparent temperature when true. */
+    val useApparentTemperature: Boolean = true,
     val saveState: SaveState = SaveState.IDLE
 ) {
     val isSaved: Boolean get() = saveState == SaveState.SAVED
@@ -102,7 +104,7 @@ class LogOutfitViewModel @Inject constructor(
                             activityType, hour.referenceTemp(useApparent), hour.loggedRainClass(), useApparent
                         )
                     } else emptySet()
-                    _uiState.update { it.copy(likelyItemIds = ids) }
+                    _uiState.update { it.copy(likelyItemIds = ids, useApparentTemperature = useApparent) }
                 }
         }
         viewModelScope.launch { start() }

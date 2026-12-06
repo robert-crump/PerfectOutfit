@@ -12,6 +12,12 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -33,6 +39,7 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.MyLocation
 import androidx.compose.material.icons.filled.Place
+import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -73,6 +80,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -88,9 +96,11 @@ import com.example.perfectoutfit.core.model.rainAmountLine
 import com.example.perfectoutfit.core.model.headToToeGroups
 import com.example.perfectoutfit.core.model.inHeadToToeOrder
 import com.example.perfectoutfit.core.model.roundedTemp
+import com.example.perfectoutfit.core.model.roundedReferenceTemp
 import com.example.perfectoutfit.feature.home.HourlyWeather
 import com.example.perfectoutfit.core.model.LogMode
 import com.example.perfectoutfit.ui.components.ComfortRatingBar
+import com.example.perfectoutfit.ui.components.WeatherCard
 import com.example.perfectoutfit.ui.components.entryDateLabel
 import com.example.perfectoutfit.ui.components.neutralCardColors
 import com.example.perfectoutfit.ui.components.verticalScrollbar
@@ -184,7 +194,7 @@ fun LogOutfitScreen(
             label = "wizard_step"
         ) { step ->
             when (step) {
-                LogStep.WHEN_WHERE -> WhenWhereStep(wizard, canGoNext, viewModel)
+                LogStep.WHEN_WHERE -> WhenWhereStep(wizard, canGoNext, uiState.useApparentTemperature, viewModel)
                 LogStep.ITEMS -> ItemsStep(
                     wizard, canGoNext, uiState.likelyItemIds, availableItems, uiState.activityType, viewModel, onBack = back
                 )
@@ -200,7 +210,12 @@ fun LogOutfitScreen(
 // ─── When and where ───────────────────────────────────────────────────────────
 
 @Composable
-private fun WhenWhereStep(wizard: LogWizardState, canGoNext: Boolean, viewModel: LogOutfitViewModel) {
+private fun WhenWhereStep(
+    wizard: LogWizardState,
+    canGoNext: Boolean,
+    useApparentTemperature: Boolean,
+    viewModel: LogOutfitViewModel
+) {
     val context = LocalContext.current
     val scrollState = rememberScrollState()
     Box(modifier = Modifier.fillMaxSize()) {
@@ -212,24 +227,23 @@ private fun WhenWhereStep(wizard: LogWizardState, canGoNext: Boolean, viewModel:
                 .verticalScroll(scrollState),
             verticalArrangement = Arrangement.spacedBy(20.dp)
         ) {
-            Text("When and where did you work out?", style = MaterialTheme.typography.titleLarge)
-
-            // Location — the current place by default; tapping opens the place sheet.
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text("Location", style = MaterialTheme.typography.labelLarge)
-                OutlinedButton(onClick = viewModel::openPlaceSheet, modifier = Modifier.fillMaxWidth()) {
+            val selectedHour = wizard.selectedHour
+            // Where, which day, which hour: one row; the place and date decide the hours offered.
+            Row(
+                modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                PickerButton(
+                    label = wizard.placeName.ifBlank { Place.DEFAULT_NAME },
+                    onClick = viewModel::openPlaceSheet
+                ) {
                     Icon(
                         if (wizard.place == null) Icons.Default.MyLocation else Icons.Default.Place,
                         contentDescription = null
                     )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(wizard.placeName.ifBlank { Place.DEFAULT_NAME })
                 }
-            }
-
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text("Date", style = MaterialTheme.typography.labelLarge)
-                OutlinedButton(
+                PickerButton(
+                    label = wizard.dateLabel(),
                     onClick = {
                         val dialog = DatePickerDialog(
                             context,
@@ -242,46 +256,44 @@ private fun WhenWhereStep(wizard: LogWizardState, canGoNext: Boolean, viewModel:
                         dialog.datePicker.maxDate = wizard.maxPickableDate.atTime(23, 59)
                             .atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
                         dialog.show()
-                    },
-                    modifier = Modifier.fillMaxWidth()
+                    }
+                ) { Icon(Icons.Default.DateRange, contentDescription = null) }
+                // While a new place's or date's hours load, the time waits for them.
+                PickerButton(
+                    label = selectedHour?.time?.format(timeFormatter) ?: "Pick time",
+                    enabled = !wizard.loadingHours,
+                    onClick = {
+                        TimePickerDialog(
+                            context,
+                            { _, hour, _ -> viewModel.pickClockHour(hour) },
+                            wizard.pickerDefaultHour,
+                            0,
+                            true
+                        ).show()
+                    }
                 ) {
-                    Icon(Icons.Default.DateRange, contentDescription = null)
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(wizard.dateLabel())
-                }
-            }
-
-            val selectedHour = wizard.selectedHour
-            if (wizard.loadingHours) {
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    CircularProgressIndicator(modifier = Modifier.width(20.dp))
-                    Text("Loading weather…", style = MaterialTheme.typography.bodySmall)
-                }
-            } else {
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text("Time", style = MaterialTheme.typography.labelLarge)
-                    OutlinedButton(
-                        onClick = {
-                            TimePickerDialog(
-                                context,
-                                { _, hour, _ -> viewModel.pickClockHour(hour) },
-                                wizard.pickerDefaultHour,
-                                0,
-                                true
-                            ).show()
-                        },
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Text(selectedHour?.time?.format(timeFormatter) ?: "Pick time")
+                    if (wizard.loadingHours) {
+                        CircularProgressIndicator(modifier = Modifier.size(24.dp), strokeWidth = 2.dp)
+                    } else {
+                        Icon(Icons.Default.Schedule, contentDescription = null)
                     }
                 }
-                DurationStepper(wizard, viewModel)
             }
 
-            if (selectedHour != null) HourWeather(wizard, selectedHour)
+            if (!wizard.loadingHours) {
+                DurationStepper(wizard, viewModel)
+                if (selectedHour != null) {
+                    // No hints: they advise on what to pack now, not on a past workout.
+                    WeatherCard(
+                        displayTemp = selectedHour.roundedReferenceTemp(useApparentTemperature),
+                        weather = selectedHour,
+                        useApparentTemperature = useApparentTemperature,
+                        locationName = wizard.placeName.ifBlank { Place.DEFAULT_NAME },
+                        timeLabel = wizard.cardTimeLabel(),
+                        rainAmountClass = selectedHour.loggedRainClass()
+                    )
+                }
+            }
         }
 
         Surface(
@@ -297,31 +309,61 @@ private fun WhenWhereStep(wizard: LogWizardState, canGoNext: Boolean, viewModel:
     }
 }
 
+/** One of the when-and-where pickers: [icon] above [label], which wraps to two lines at most. */
+@Composable
+private fun RowScope.PickerButton(
+    label: String,
+    onClick: () -> Unit,
+    enabled: Boolean = true,
+    icon: @Composable () -> Unit
+) {
+    OutlinedButton(
+        onClick = onClick,
+        enabled = enabled,
+        modifier = Modifier.weight(1f).fillMaxHeight().heightIn(min = 88.dp),
+        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 12.dp)
+    ) {
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            icon()
+            Text(label, textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        }
+    }
+}
+
+/** The weather card's time: "Yesterday · 07:00", or for a longer workout "Yesterday · 07:00–10:00". */
+private fun LogWizardState.cardTimeLabel(): String {
+    val window = windowHours
+    val first = window.firstOrNull() ?: return dateLabel()
+    val start = first.time.format(timeFormatter)
+    if (window.size <= 1) return "${dateLabel()} · $start"
+    return "${dateLabel()} · $start–${window.last().time.plusHours(1).format(timeFormatter)}"
+}
+
 /** A past log's duration: 1 h up to the hours left in the picked day. */
 @Composable
 private fun DurationStepper(wizard: LogWizardState, viewModel: LogOutfitViewModel) {
     val hours = wizard.durationHours
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text("Duration", style = MaterialTheme.typography.labelLarge)
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        OutlinedIconButton(onClick = { viewModel.pickDuration(hours - 1) }, enabled = hours > 1) {
+            Text("−", style = MaterialTheme.typography.titleLarge)
+        }
+        Text(
+            "${hours}h",
+            style = MaterialTheme.typography.titleMedium,
+            modifier = Modifier.width(40.dp),
+            textAlign = TextAlign.Center
+        )
+        OutlinedIconButton(
+            onClick = { viewModel.pickDuration(hours + 1) },
+            enabled = hours < wizard.maxDurationHours
         ) {
-            OutlinedIconButton(onClick = { viewModel.pickDuration(hours - 1) }, enabled = hours > 1) {
-                Text("−", style = MaterialTheme.typography.titleLarge)
-            }
-            Text(
-                "${hours}h",
-                style = MaterialTheme.typography.titleMedium,
-                modifier = Modifier.width(40.dp),
-                textAlign = TextAlign.Center
-            )
-            OutlinedIconButton(
-                onClick = { viewModel.pickDuration(hours + 1) },
-                enabled = hours < wizard.maxDurationHours
-            ) {
-                Text("+", style = MaterialTheme.typography.titleLarge)
-            }
+            Text("+", style = MaterialTheme.typography.titleLarge)
         }
     }
 }
@@ -333,34 +375,6 @@ private fun LogWizardState.timeSpanLabel(): String {
     if (window.size <= 1) return "at ${first.time.format(timeFormatter)}"
     val end = window.last().time.plusHours(1)
     return "${first.time.format(timeFormatter)}–${end.format(timeFormatter)} · ${window.size} h"
-}
-
-@Composable
-private fun HourWeather(wizard: LogWizardState, hour: HourlyWeather) {
-    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Text(
-            text = "Weather – ${wizard.dateLabel()} at ${hour.time.format(timeFormatter)}",
-            style = MaterialTheme.typography.labelLarge
-        )
-        WeatherInfoRow(stringResource(R.string.temperature_real), "${roundedTemp(hour.temperatureCelsius)}°C")
-        WeatherInfoRow(stringResource(R.string.temperature_apparent), "${roundedTemp(hour.apparentTemperatureCelsius)}°C")
-        WeatherInfoRow("Wind", "${formatWindKmh(hour.windSpeedKmh)} ${hour.windDirectionLabel}")
-        WeatherInfoRow("UV index", "${hour.uvIndex}")
-        WeatherInfoRow("Cloud cover", formatPercent(hour.cloudCoverPercent))
-        WeatherInfoRow("Rain probability", formatPercent(hour.precipitationProbabilityPercent))
-        WeatherInfoRow(
-            "Precipitation",
-            hour.precipitationMm?.let { rainAmountLine(it, hour.loggedRainClass()) } ?: "—"
-        )
-    }
-}
-
-@Composable
-private fun WeatherInfoRow(label: String, value: String) {
-    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-        Text(label, style = MaterialTheme.typography.bodyMedium)
-        Text(value, style = MaterialTheme.typography.bodyMedium)
-    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
