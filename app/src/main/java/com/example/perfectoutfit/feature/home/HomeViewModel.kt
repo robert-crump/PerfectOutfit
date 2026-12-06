@@ -268,13 +268,22 @@ class HomeViewModel @Inject constructor(
         _uiState.value = _uiState.value.copy(acceptState = AcceptState.IDLE)
     }
 
-    fun prepareCustomOutfit() {
+    /**
+     * Hands the shown hour over to the log wizard; false, with nothing handed over, while the
+     * start's outfit is pending, since the shown outfit and hour may not match yet.
+     */
+    fun prepareCustomOutfit(): Boolean {
+        if (_uiState.value.isOutfitPending) return false
         liveOutfitHandoffStore.set(buildHandoffPayload(prefillItemIds = emptyList()))
+        return true
     }
 
-    fun prepareEditOutfit() {
+    /** Like [prepareCustomOutfit], prefilled with the recommended outfit's items. */
+    fun prepareEditOutfit(): Boolean {
+        if (_uiState.value.isOutfitPending) return false
         val itemIds = _uiState.value.activeRecommendation?.clothingItems?.map { it.id } ?: emptyList()
         liveOutfitHandoffStore.set(buildHandoffPayload(prefillItemIds = itemIds))
+        return true
     }
 
     private fun buildHandoffPayload(prefillItemIds: List<Long>) = LiveOutfitPayload(

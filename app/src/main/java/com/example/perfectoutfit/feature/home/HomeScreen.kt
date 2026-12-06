@@ -223,13 +223,13 @@ fun HomeScreen(
                 val recommendation = uiState.activeRecommendation
                 ResultActionBar(
                     label = if (recommendation != null) "Use outfit" else "Choose outfit",
-                    // The outfit shown while the start's is pending belongs to the previous start.
-                    enabled = uiState.acceptState != AcceptState.SAVING && !uiState.isOutfitPending,
+                    // Stays enabled while the start's outfit is pending, so tapping through the
+                    // hours doesn't flash it; the view model ignores a tap in that moment.
+                    enabled = uiState.acceptState != AcceptState.SAVING,
                     onClick = {
                         if (recommendation != null) {
                             viewModel.acceptRecommendation(recommendation)
-                        } else {
-                            viewModel.prepareCustomOutfit()
+                        } else if (viewModel.prepareCustomOutfit()) {
                             onNavigateToNewOutfit()
                         }
                     }
@@ -261,8 +261,7 @@ fun HomeScreen(
                 WizardStep.RESULT -> ResultStep(
                     uiState = uiState,
                     onEditOutfit = {
-                        viewModel.prepareEditOutfit()
-                        onNavigateToNewOutfit()
+                        if (viewModel.prepareEditOutfit()) onNavigateToNewOutfit()
                     },
                     onRefresh = viewModel::refreshWeather,
                     onWorkoutTabSelected = viewModel::selectWorkoutTab,
@@ -493,13 +492,6 @@ private fun ResultStep(
                     }
                 }
             } else {
-                if (uiState.hourlyWeather.isNotEmpty()) {
-                    StartHourSelector(uiState = uiState, onShiftStart = onShiftStart)
-                }
-                if (uiState.workoutDurationHours >= 2) {
-                    WorkoutHourSelector(uiState = uiState, onWorkoutTabSelected = onWorkoutTabSelected)
-                }
-
                 val currentWeather = uiState.activeHour
                 if (currentWeather != null) {
                     // Judged from the start, not the dressed-for hour: it's about what to pack, not what to wear.
@@ -520,6 +512,13 @@ private fun ResultStep(
                     )
                 }
 
+                if (uiState.hourlyWeather.isNotEmpty()) {
+                    StartHourSelector(uiState = uiState, onShiftStart = onShiftStart)
+                }
+                if (uiState.workoutDurationHours >= 2) {
+                    WorkoutHourSelector(uiState = uiState, onWorkoutTabSelected = onWorkoutTabSelected)
+                }
+
                 val recommendation = uiState.activeRecommendation
                 if (recommendation != null) {
                     OutfitCard(
@@ -528,7 +527,7 @@ private fun ResultStep(
                         useApparentTemperature = uiState.useApparentTemperature,
                         targetTemp = uiState.activeDisplayTemp,
                         targetRain = uiState.windowRainClass,
-                        onEditOutfit = onEditOutfit.takeUnless { uiState.isOutfitPending }
+                        onEditOutfit = onEditOutfit
                     )
                 } else {
                     NoRecommendationCard(

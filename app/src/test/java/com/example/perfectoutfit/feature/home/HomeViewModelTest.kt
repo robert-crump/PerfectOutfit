@@ -27,6 +27,7 @@ import com.example.perfectoutfit.testutil.MutableClock
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
@@ -347,6 +348,29 @@ class HomeViewModelTest {
         assertFalse(viewModel.uiState.value.isOutfitPending)
         // The activity grid and Explorer stay on the current hour.
         assertEquals(10, viewModel.uiState.value.currentDisplayTemp)
+    }
+
+    @Test
+    fun `while the start's outfit is pending, edit and choose hand nothing over`() {
+        val handoff = LiveOutfitHandoffStore()
+        val viewModel = viewModel(handoff) { LocationResult.Found(Place(50.8, 6.1, "Aachen")) }
+        viewModel.selectActivityType(ActivityType.CYCLING)
+        // Holds the new start's outfit back, as a slow lookup would.
+        val dispatcher = StandardTestDispatcher()
+        Dispatchers.setMain(dispatcher)
+
+        viewModel.shiftStart(1)
+
+        assertTrue(viewModel.uiState.value.isOutfitPending)
+        assertFalse(viewModel.prepareEditOutfit())
+        assertFalse(viewModel.prepareCustomOutfit())
+        assertNull(handoff.take())
+
+        dispatcher.scheduler.advanceUntilIdle()
+
+        assertFalse(viewModel.uiState.value.isOutfitPending)
+        assertTrue(viewModel.prepareEditOutfit())
+        assertEquals(day.atTime(14, 0), handoff.take()?.selectedHourTime)
     }
 
     @Test
