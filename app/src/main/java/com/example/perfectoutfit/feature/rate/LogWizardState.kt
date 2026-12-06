@@ -27,6 +27,17 @@ data class LogRequest(
     val mode: LogMode
 )
 
+/** What the user can enter in the wizard; leaving asks first only once these differ from the start. */
+data class LogInputs(
+    val place: Place?,
+    val date: LocalDate,
+    val hourTime: LocalDateTime?,
+    val durationHours: Int,
+    val itemIds: Set<Long>,
+    val rating: ComfortRating?,
+    val notes: String
+)
+
 /** What a Next or Back press does. */
 sealed interface WizardMove {
     /** Stay in the wizard, now at [state]. */
@@ -78,9 +89,20 @@ data class LogWizardState(
     /** A past log's picked duration; a live log's comes with [liveWindow]. */
     val durationHours: Int = 1,
     /** A live log's workout hours, as Home handed them off; empty for past logs. */
-    val liveWindow: List<HourlyWeather> = emptyList()
+    val liveWindow: List<HourlyWeather> = emptyList(),
+    /** [inputs] as the wizard opened; null until [opened] marks them. */
+    private val openedWith: LogInputs? = null
 ) {
     val today: LocalDate get() = now.toLocalDate()
+
+    val inputs: LogInputs
+        get() = LogInputs(place, date, selectedHour?.time, durationHours, itemIds, rating, notes)
+
+    /** Something was entered or changed since the wizard opened (undoing it counts as unchanged). */
+    val hasChanges: Boolean get() = openedWith != null && inputs != openedWith
+
+    /** Marks the current inputs as the ones the wizard opened with. */
+    private fun opened(): LogWizardState = copy(openedWith = inputs)
 
     /** Wizard rule: only hours up to today can be picked. */
     val maxPickableDate: LocalDate get() = today
@@ -233,7 +255,7 @@ data class LogWizardState(
             hourIndex = -1,
             place = null,
             currentPlaceName = currentPlaceName
-        )
+        ).opened()
 
         /** Wizard rule: a live log starts on the date of the hour Home handed off, else today. */
         fun liveStartDate(now: LocalDateTime, handoff: LiveOutfitPayload?): LocalDate =
@@ -261,6 +283,6 @@ data class LogWizardState(
             itemIds = handoff?.prefillItemIds?.toSet().orEmpty(),
             durationHours = handoff?.windowHours?.size?.coerceAtLeast(1) ?: 1,
             liveWindow = handoff?.windowHours.orEmpty()
-        )
+        ).opened()
     }
 }

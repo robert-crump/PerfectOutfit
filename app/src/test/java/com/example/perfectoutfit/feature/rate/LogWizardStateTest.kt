@@ -377,4 +377,31 @@ class LogWizardStateTest {
         val s = LogWizardState.past(now, null, "Aachen")
         assertSame(s, s.pickClockHour(9))
     }
+
+    // ─── Changes (whether leaving asks first) ────────────────────────────────
+
+    @Test
+    fun `a freshly opened wizard has no changes`() {
+        assertFalse(past().hasChanges)
+        assertFalse(live().hasChanges)
+    }
+
+    @Test
+    fun `each entered value counts as a change`() {
+        val s = past()
+        assertTrue(s.pickClockHour(7).hasChanges)
+        assertTrue(s.pickDate(yesterday).hasChanges)
+        assertTrue(s.pickPlace(cologne).hasChanges)
+        assertTrue(s.pickDuration(2).hasChanges)
+        assertTrue(s.toggleItem(1L).hasChanges)
+        assertTrue(s.rate(ComfortRating.entries.first()).hasChanges)
+        assertTrue(s.setNotes("windy").hasChanges)
+        assertTrue(live().toggleItem(1L).hasChanges)
+    }
+
+    @Test
+    fun `undoing a change leaves no changes`() {
+        assertFalse(past().toggleItem(1L).toggleItem(1L).hasChanges)
+        assertFalse(past().setNotes("x").setNotes("").hasChanges)
+    }
 }

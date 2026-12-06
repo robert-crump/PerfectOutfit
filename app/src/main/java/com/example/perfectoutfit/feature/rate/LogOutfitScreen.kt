@@ -129,9 +129,9 @@ fun LogOutfitScreen(
     val placeSearch by viewModel.placeSearch.collectAsStateWithLifecycle()
     val wizard = uiState.wizard
 
-    // Nothing is entered while loading; once the wizard is up, leaving always asks.
+    // Leaving asks first only once something was entered or changed.
     val requestLeave = rememberDiscardGuard(
-        hasUnsavedWork = wizard != null,
+        hasUnsavedWork = wizard?.hasChanges == true,
         title = "Discard outfit?",
         text = "All entered data will be lost. Are you sure?",
         onLeave = onNavigateBack,
