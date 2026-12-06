@@ -228,54 +228,58 @@ private fun WhenWhereStep(
             verticalArrangement = Arrangement.spacedBy(20.dp)
         ) {
             val selectedHour = wizard.selectedHour
-            // Where, which day, which hour: one row; the place and date decide the hours offered.
-            Row(
-                modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                PickerButton(
-                    label = wizard.placeName.ifBlank { Place.DEFAULT_NAME },
-                    onClick = viewModel::openPlaceSheet
-                ) {
-                    Icon(
-                        if (wizard.place == null) Icons.Default.MyLocation else Icons.Default.Place,
-                        contentDescription = null
-                    )
-                }
-                PickerButton(
-                    label = wizard.dateLabel(),
-                    onClick = {
-                        val dialog = DatePickerDialog(
-                            context,
-                            { _, year, month, day -> viewModel.pickDate(LocalDate.of(year, month + 1, day)) },
-                            wizard.date.year,
-                            wizard.date.monthValue - 1,
-                            wizard.date.dayOfMonth
+            // Where, then which day and hour: the place and date decide the hours offered.
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min)) {
+                    PickerButton(
+                        label = wizard.placeName.ifBlank { Place.DEFAULT_NAME },
+                        onClick = viewModel::openPlaceSheet
+                    ) {
+                        Icon(
+                            if (wizard.place == null) Icons.Default.MyLocation else Icons.Default.Place,
+                            contentDescription = null
                         )
-                        // The wizard's max date, in the device zone the picker counts in.
-                        dialog.datePicker.maxDate = wizard.maxPickableDate.atTime(23, 59)
-                            .atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
-                        dialog.show()
                     }
-                ) { Icon(Icons.Default.DateRange, contentDescription = null) }
-                // While a new place's or date's hours load, the time waits for them.
-                PickerButton(
-                    label = selectedHour?.time?.format(timeFormatter) ?: "Pick time",
-                    enabled = !wizard.loadingHours,
-                    onClick = {
-                        TimePickerDialog(
-                            context,
-                            { _, hour, _ -> viewModel.pickClockHour(hour) },
-                            wizard.pickerDefaultHour,
-                            0,
-                            true
-                        ).show()
-                    }
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    if (wizard.loadingHours) {
-                        CircularProgressIndicator(modifier = Modifier.size(24.dp), strokeWidth = 2.dp)
-                    } else {
-                        Icon(Icons.Default.Schedule, contentDescription = null)
+                    PickerButton(
+                        label = wizard.dateLabel(),
+                        onClick = {
+                            val dialog = DatePickerDialog(
+                                context,
+                                { _, year, month, day -> viewModel.pickDate(LocalDate.of(year, month + 1, day)) },
+                                wizard.date.year,
+                                wizard.date.monthValue - 1,
+                                wizard.date.dayOfMonth
+                            )
+                            // The wizard's max date, in the device zone the picker counts in.
+                            dialog.datePicker.maxDate = wizard.maxPickableDate.atTime(23, 59)
+                                .atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
+                            dialog.show()
+                        }
+                    ) { Icon(Icons.Default.DateRange, contentDescription = null) }
+                    // While a new place's or date's hours load, the time waits for them.
+                    PickerButton(
+                        label = selectedHour?.time?.format(timeFormatter) ?: "Pick time",
+                        enabled = !wizard.loadingHours,
+                        onClick = {
+                            TimePickerDialog(
+                                context,
+                                { _, hour, _ -> viewModel.pickClockHour(hour) },
+                                wizard.pickerDefaultHour,
+                                0,
+                                true
+                            ).show()
+                        }
+                    ) {
+                        if (wizard.loadingHours) {
+                            CircularProgressIndicator(modifier = Modifier.size(24.dp), strokeWidth = 2.dp)
+                        } else {
+                            Icon(Icons.Default.Schedule, contentDescription = null)
+                        }
                     }
                 }
             }
@@ -347,8 +351,9 @@ private fun LogWizardState.cardTimeLabel(): String {
 private fun DurationStepper(wizard: LogWizardState, viewModel: LogOutfitViewModel) {
     val hours = wizard.durationHours
     Row(
+        modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
+        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)
     ) {
         OutlinedIconButton(onClick = { viewModel.pickDuration(hours - 1) }, enabled = hours > 1) {
             Text("−", style = MaterialTheme.typography.titleLarge)
